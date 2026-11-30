@@ -42,20 +42,22 @@ async function main(options) {
     const mergeAbort = 'git merge --abort';
     const cmdList = [];
     const cmdMergeMaster = [
+        // 更新 master , 然后合并到当前分支
         `git fetch origin refs/heads/${masterBranch}:refs/heads/${masterBranch} --recurse-submodules=no --progress`,
         `git merge refs/heads/${masterBranch}`,
         `git push origin refs/heads/${curBranch}:${curBranch}`,
-    ]
+    ];
 
     if (!noMergeMaster) {
         cmdList.push(...cmdMergeMaster);
     }
 
     cmdList.push(
+        // 合并到目标分支
         `git checkout ${targetBranch}`,
         `git merge refs/heads/${curBranch}`,
         `git push origin refs/heads/${targetBranch}:${targetBranch}`,
-        `git checkout ${curBranch}`,
+        `git checkout ${curBranch}`
     );
     // console.log(`cmdList`, cmdList);
 

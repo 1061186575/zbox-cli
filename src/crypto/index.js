@@ -66,4 +66,6 @@ crypto
     .description('生成 TOTP 验证码')
     .option('--step <step>', '时间步长', 30)
     .option('--digits <digits>', '验证码长度', 6)
-    .action(require('./totp'))
+    .action(options => {
+        require('./totp')(options);
+    });

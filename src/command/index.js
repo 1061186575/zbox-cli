@@ -17,8 +17,9 @@ program
     .option('-t, --text <text>', '二维码内容')
     .option('-o, --output <output>', '输出图片路径')
     .option('-m, --multiline', '多行输入二维码内容')
-    .action(require('./qrcode'))
-
+    .action(options => {
+        require('./qrcode')(options);
+    });
 
 // MD5 哈希计算工具
 program

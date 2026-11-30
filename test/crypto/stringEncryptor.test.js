@@ -1,5 +1,11 @@
 const fs = require('fs');
-const { StringEncryptor, encryptStringCLI, decryptStringCLI, isValidEncryptedString } = require('../../src/crypto/stringEncryptor');
+const {
+    StringEncryptor,
+    encryptStringCLI,
+    decryptStringCLI,
+    isValidEncryptedString
+} = require('../../src/crypto/stringEncryptor');
+const { copyToClipboard } = require("../../src/utils");
 
 describe('StringEncryptor', () => {
     const testKey = 'test-encryption-key-123';
@@ -8,8 +14,10 @@ describe('StringEncryptor', () => {
     beforeEach(() => {
         encryptor = new StringEncryptor(testKey);
         // Mock console.log 和 console.error
-        jest.spyOn(console, 'log').mockImplementation(() => {});
-        jest.spyOn(console, 'error').mockImplementation(() => {});
+        jest.spyOn(console, 'log').mockImplementation(() => {
+        });
+        jest.spyOn(console, 'error').mockImplementation(() => {
+        });
     });
 
     afterEach(() => {
@@ -285,8 +293,10 @@ describe('CLI Functions', () => {
 
     beforeEach(() => {
         // Mock console methods
-        jest.spyOn(console, 'log').mockImplementation(() => {});
-        jest.spyOn(console, 'error').mockImplementation(() => {});
+        jest.spyOn(console, 'log').mockImplementation(() => {
+        });
+        jest.spyOn(console, 'error').mockImplementation(() => {
+        });
     });
 
     afterEach(() => {
@@ -331,7 +341,8 @@ describe('CLI Functions', () => {
         });
 
         test('should not write encrypted text to file when imported and clipboard copy fails', async () => {
-            const writeSpy = jest.spyOn(fs, 'writeFileSync').mockImplementation(() => {});
+            const writeSpy = jest.spyOn(fs, 'writeFileSync').mockImplementation(() => {
+            });
 
             await encryptStringCLI('import encryption test', testKey, {
                 copyToClipboard: () => false
@@ -342,7 +353,8 @@ describe('CLI Functions', () => {
         });
 
         test('should write encrypted text to file when command usage allows it', async () => {
-            const writeSpy = jest.spyOn(fs, 'writeFileSync').mockImplementation(() => {});
+            const writeSpy = jest.spyOn(fs, 'writeFileSync').mockImplementation(() => {
+            });
 
             await encryptStringCLI('command encryption test', testKey, {
                 allowWriteFile: true,
@@ -408,7 +420,8 @@ describe('CLI Functions', () => {
             const plaintext = 'import decryption test';
             const encryptor = new StringEncryptor(testKey);
             const encrypted = encryptor.encrypt(plaintext);
-            const writeSpy = jest.spyOn(fs, 'writeFileSync').mockImplementation(() => {});
+            const writeSpy = jest.spyOn(fs, 'writeFileSync').mockImplementation(() => {
+            });
 
             await decryptStringCLI(encrypted, testKey, {
                 copyToClipboard: () => false
@@ -422,7 +435,8 @@ describe('CLI Functions', () => {
             const plaintext = 'command decryption test';
             const encryptor = new StringEncryptor(testKey);
             const encrypted = encryptor.encrypt(plaintext);
-            const writeSpy = jest.spyOn(fs, 'writeFileSync').mockImplementation(() => {});
+            const writeSpy = jest.spyOn(fs, 'writeFileSync').mockImplementation(() => {
+            });
 
             await decryptStringCLI(encrypted, testKey, {
                 allowWriteFile: true,
@@ -446,8 +460,13 @@ describe('CLI Functions', () => {
             ];
 
             for (const plaintext of testCases) {
-                const encrypted = await encryptStringCLI(plaintext, testKey);
-                const decrypted = await decryptStringCLI(encrypted, testKey);
+                const encrypted = await encryptStringCLI(plaintext, testKey, {
+                    // 不需要真正复制到粘贴板
+                    copyToClipboard: () => true
+                });
+                const decrypted = await decryptStringCLI(encrypted, testKey, {
+                    copyToClipboard: () => true
+                });
                 expect(decrypted).toBe(plaintext);
             }
         });
@@ -457,8 +476,13 @@ describe('CLI Functions', () => {
             const keys = ['string-key', '123456789'];
 
             for (const key of keys) {
-                const encrypted = await encryptStringCLI(plaintext, key);
-                const decrypted = await decryptStringCLI(encrypted, key);
+                const encrypted = await encryptStringCLI(plaintext, key, {
+                    copyToClipboard: () => true
+                });
+                const decrypted = await decryptStringCLI(encrypted, key, {
+                    // 清空粘贴板, 防止留下 plaintext 残留内容
+                    copyToClipboard: () => copyToClipboard('')
+                });
                 expect(decrypted).toBe(plaintext);
             }
         });

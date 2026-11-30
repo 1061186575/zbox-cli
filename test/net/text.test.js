@@ -78,7 +78,7 @@ describe('Text Service', () => {
     async function createServerAsync(options = {}) {
         return new Promise((resolve) => {
             // Always reset texts array for clean test state
-            const srv = createServer({ port: 0, reset: true, ...options });
+            const srv = createServer({ port: 6666, reset: true, ...options });
             srv.on('listening', () => resolve(srv));
         });
     }
