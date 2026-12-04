@@ -34,7 +34,10 @@ class fileEncryptor {
             });
 
             temporaryOutputPath = this.getTemporaryPath(resolvedOutputPath, 'processing');
-            await fs.promises.mkdir(path.dirname(temporaryOutputPath), { recursive: true });
+            const outputParent = path.dirname(temporaryOutputPath);
+            if (!(await this.pathExists(outputParent))) {
+                await fs.promises.mkdir(outputParent, { recursive: true });
+            }
 
             if (stats.isFile()) {
                 await this.processFile(resolvedInputPath, temporaryOutputPath, operation);
@@ -158,7 +161,6 @@ class fileEncryptor {
 
     async processFile(inputFile, outputFile, operation) {
         const stats = await fs.promises.stat(inputFile);
-        await fs.promises.mkdir(path.dirname(outputFile), { recursive: true });
 
         if (stats.size <= SMALL_FILE_MAX_SIZE) {
             await this.processSmallFile(inputFile, outputFile, operation);

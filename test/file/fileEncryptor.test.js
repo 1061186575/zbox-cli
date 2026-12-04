@@ -540,6 +540,21 @@ describe('FileEncryptor', () => {
     });
 
     describe('Path Handling', () => {
+        test.each(['file', 'directory'])('round-trips a %s directly under an existing output parent without recreating it', async (kind) => {
+            const input = path.join(testDir, `root-child-${kind}`);
+            const restored = input + '.restored';
+            const child = kind === 'directory' ? 'content.txt' : '';
+            if (child) await fs.promises.mkdir(input);
+            await fs.promises.writeFile(path.join(input, child), 'root child');
+
+            const mkdir = jest.spyOn(fs.promises, 'mkdir');
+            const encrypted = await encryptCLI(input, testKey);
+            await decryptCLI(encrypted, testKey, { output: restored });
+
+            expect(mkdir.mock.calls.map(([directory]) => directory)).not.toContain(testDir);
+            expect(await fs.promises.readFile(path.join(restored, child), 'utf8')).toBe('root child');
+        });
+
         test('should handle paths with spaces and special characters', async () => {
             const specialDir = path.join(testDir, 'special dir with spaces & symbols!');
             const testFile = path.join(specialDir, 'test file.txt');
