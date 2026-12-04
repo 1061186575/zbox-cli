@@ -324,17 +324,27 @@ describe('FileEncryptor', () => {
             await fs.promises.rm(encryptedDir, { recursive: true, force: true });
         });
 
-        test('should reject an output directory inside the input directory', async () => {
+        test.each(['backup', '..backup'])('should reject the nested output directory %s', async (name) => {
             const sourceDir = path.join(testDir, 'nested-output-source');
             await fs.promises.mkdir(sourceDir, { recursive: true });
             await fs.promises.writeFile(path.join(sourceDir, 'file.txt'), 'Content');
 
             await expect(encryptCLI(sourceDir, testKey, {
-                output: path.join(sourceDir, 'backup')
+                output: path.join(sourceDir, name)
             })).rejects.toThrow('不能互相包含');
 
-            expect(fs.existsSync(path.join(sourceDir, 'backup'))).toBe(false);
+            expect(await fs.promises.readdir(sourceDir)).toEqual(['file.txt']);
             await fs.promises.rm(sourceDir, { recursive: true, force: true });
+        });
+
+        test('should preserve an output ancestor containing a double-dot-prefixed input', async () => {
+            const output = path.join(testDir, 'ancestor-output');
+            const input = path.join(output, '..source');
+            await fs.promises.mkdir(input, { recursive: true });
+            await fs.promises.writeFile(path.join(input, 'file.txt'), 'Original');
+
+            await expect(encryptCLI(input, testKey, { output, overwrite: true })).rejects.toThrow('不能互相包含');
+            expect(await fs.promises.readFile(path.join(input, 'file.txt'), 'utf8')).toBe('Original');
         });
     });
 
@@ -378,6 +388,17 @@ describe('FileEncryptor', () => {
     });
 
     describe('Overwrite Protection', () => {
+        test.each([encryptCLI, decryptCLI])('%p should preserve existing targets of a different type', async (processInput) => {
+            const directory = await fs.promises.mkdtemp(path.join(testDir, 'overwrite-types-'));
+            const file = path.join(directory, 'original.txt');
+            await fs.promises.writeFile(file, 'Original');
+
+            await expect(processInput(file, testKey, { output: directory, overwrite: true })).rejects.toThrow('类型不一致');
+            await expect(processInput(directory, testKey, { output: file, overwrite: true })).rejects.toThrow('类型不一致');
+            expect(await fs.promises.readdir(directory)).toEqual(['original.txt']);
+            expect(await fs.promises.readFile(file, 'utf8')).toBe('Original');
+        });
+
         test('should prevent overwriting existing files by default', async () => {
             const testFile = path.join(testDir, 'overwrite-test.txt');
             const encryptedFile = testFile + '.encrypted';

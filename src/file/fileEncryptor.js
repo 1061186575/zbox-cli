@@ -47,7 +47,7 @@ class fileEncryptor {
                 throw new Error('输入路径必须是文件或目录');
             }
 
-            await this.replaceOutput(temporaryOutputPath, resolvedOutputPath, overwrite);
+            await this.replaceOutput(temporaryOutputPath, resolvedOutputPath, overwrite, stats);
             temporaryOutputPath = undefined;
 
             if (deleteSource) {
@@ -71,11 +71,7 @@ class fileEncryptor {
 
     async validatePaths(inputPath, outputPath, stats, options) {
         const { overwrite, deleteSource, recursive } = options;
-        const outputExists = await this.pathExists(outputPath);
-
-        if (outputExists && !overwrite) {
-            throw new Error(`输出文件已存在: ${outputPath}，使用 --overwrite 参数覆盖`);
-        }
+        await this.checkOverwriteTarget(outputPath, overwrite, stats);
 
         const physicalInputPath = await this.resolvePhysicalPath(inputPath);
         const physicalOutputPath = await this.resolvePhysicalPath(outputPath);
@@ -116,7 +112,7 @@ class fileEncryptor {
 
     isSubPath(parentPath, childPath) {
         const relativePath = path.relative(parentPath, childPath);
-        return relativePath !== '' && !relativePath.startsWith('..') && !path.isAbsolute(relativePath);
+        return relativePath !== '' && relativePath !== '..' && !relativePath.startsWith(`..${path.sep}`) && !path.isAbsolute(relativePath);
     }
 
     async pathExists(targetPath) {
@@ -134,16 +130,24 @@ class fileEncryptor {
         return path.join(path.dirname(outputPath), `.${path.basename(outputPath)}.${process.pid}.${randomValue}.${type}`);
     }
 
-    async replaceOutput(temporaryOutputPath, outputPath, overwrite) {
-        const outputExists = await this.pathExists(outputPath);
-
-        if (!outputExists) {
-            await fs.promises.rename(temporaryOutputPath, outputPath);
-            return;
-        }
+    async checkOverwriteTarget(outputPath, overwrite, inputStats) {
+        if (!(await this.pathExists(outputPath))) return false;
 
         if (!overwrite) {
             throw new Error(`输出文件已存在: ${outputPath}，使用 --overwrite 参数覆盖`);
+        }
+
+        const outputStats = await fs.promises.stat(outputPath);
+        if (inputStats.isFile() !== outputStats.isFile() || inputStats.isDirectory() !== outputStats.isDirectory()) {
+            throw new Error(`输入与输出类型不一致，不能覆盖: ${outputPath}`);
+        }
+        return true;
+    }
+
+    async replaceOutput(temporaryOutputPath, outputPath, overwrite, inputStats) {
+        if (!(await this.checkOverwriteTarget(outputPath, overwrite, inputStats))) {
+            await fs.promises.rename(temporaryOutputPath, outputPath);
+            return;
         }
 
         const backupPath = this.getTemporaryPath(outputPath, 'backup');
@@ -156,7 +160,7 @@ class fileEncryptor {
             throw error;
         }
 
-        await fs.promises.rm(backupPath, { recursive: true, force: true });
+        await fs.promises.rm(backupPath, { recursive: inputStats.isDirectory(), force: true });
     }
 
     async processFile(inputFile, outputFile, operation) {
