@@ -43,6 +43,7 @@ zbox --help
 | `zbox file scp` | 通过 SCP 将文件增量上传到服务器，并可在上传前检查 Git 状态。  |
 | `zbox file upload` | 启动文件上传服务，支持上传文件和文件夹。                 |
 | `zbox file md5` | 计算文件 MD5，支持处理超大文件。                   |
+| `zbox file duplicates <directory>` | 递归查找大小和 SHA-256 均相同的文件，列出路径及重复字节数。 |
 | `zbox file videoMerge` | 合并指定目录中的视频文件。                        |
 | `zbox file classify` | 按文件数量和大小限制，将目录中的文件分类到多个子目录，支持多种排序方式。 |
 

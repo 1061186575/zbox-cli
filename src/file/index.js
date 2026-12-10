@@ -127,6 +127,13 @@ file.command('sha256 <filePaths...>')
         await require('./sha256').fileSha256(filePaths);
     });
 
+file.command('duplicates <directory>')
+    .description('只读扫描重复文件，按每组多余副本的总大小排序')
+    .option('--min-size <size>', '最小文件大小，支持 B、KiB、MiB、GiB，例如 10MiB', '1B')
+    .option('--no-recursive', '只扫描目录第一层')
+    .option('--json', '输出 JSON 报告')
+    .action(require('./duplicates'));
+
 // 文件异或加解密工具
 // file
 //     .command('xor')
