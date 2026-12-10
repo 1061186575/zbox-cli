@@ -1,7 +1,28 @@
 const fs = require('fs');
 const os = require('os');
 const path = require('path');
-const { getAllFilePaths } = require('../../src/utils');
+const { PassThrough } = require('stream');
+const { getAllFilePaths, secretQuestion } = require('../../src/utils');
+
+describe('secretQuestion', () => {
+    test('keeps edits hidden and returns the edited password', async () => {
+        const input = new PassThrough();
+        input.isTTY = true;
+        const output = new PassThrough();
+        let displayed = '';
+        output.on('data', chunk => { displayed += chunk; });
+
+        const answer = secretQuestion('Password: ', input, output);
+        input.write('secrex');
+        expect(displayed).toBe('Password: ');
+        input.write('\x7f');
+        expect(displayed).toBe('Password: ');
+        input.end('t\r');
+
+        await expect(answer).resolves.toBe('secret');
+        expect(displayed).toBe('Password: \n');
+    });
+});
 
 describe('getAllFilePaths', () => {
     let tempPath;
