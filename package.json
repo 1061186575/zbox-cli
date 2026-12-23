@@ -1,6 +1,6 @@
 {
     "name": "zbox-cli",
-    "version": "1.0.1",
+    "version": "1.0.2",
     "description": "A collection of utility tools for file/git/scp operations, and more",
     "main": "src/index.js",
     "bin": {
