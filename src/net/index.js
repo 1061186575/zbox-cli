@@ -8,7 +8,6 @@ network.description('网络服务');
 network
     .command('http')
     .option('-p, --port <port>', '指定端口号', '3000')
-    .option('-s, --response <response>', '指定返回的响应体')
     .description('启动 Node.js http 服务')
     .action(options => {
         require('./http')(options.port);

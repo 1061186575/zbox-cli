@@ -1,6 +1,6 @@
 // example.js
-// 添加命令: zbox local add ./example.js
-// 执行命令: zbox local hello --name Codex
+// 添加命令: zbox local add example.js
+// 执行命令: zbox local hello --name winter
 
 function main(options) {
     console.log('hello', options);
