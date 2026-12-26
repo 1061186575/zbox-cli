@@ -2,18 +2,17 @@ const http = require('http');
 const fs = require('fs');
 const os = require('os');
 const path = require('path');
+const { randomUUID } = require('crypto');
 const { getIps } = require('../utils');
 
 const pageTemplate = fs.readFileSync(path.join(__dirname, 'text.html'), 'utf8');
 
-const texts = [];
 const maxTextsLength = 200;
 const textMaxBytes = 10 * 1024 * 1024;
 const StorageType = {
     MEMORY: 'memory',
     FILE: 'file',
 };
-const fileStoragePath = process.env.ZBOX_TEXT_STORAGE_PATH || path.join(os.tmpdir(), 'zbox-network-text.json');
 
 function escapeHtml(value) {
     return String(value).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;').replace(/'/g, '&#39;');
@@ -33,7 +32,7 @@ function renderList(items) {
         return '<li class="empty">暂无保存内容</li>';
     }
 
-    return items.map((text, index) => `<li><span class="index">${index + 1}</span><p>${linkify(text)}</p><button class="copy-button" type="button" data-index="${index}">复制</button><button class="delete-button" type="button" data-index="${index}">删除</button></li>`).join('');
+    return items.map(({ id, text }, index) => `<li><span class="index">${index + 1}</span><p>${linkify(text)}</p><button class="copy-button" type="button">复制</button><button class="delete-button" type="button" data-id="${escapeHtml(id)}">删除</button></li>`).join('');
 }
 
 function normalizeStorage(storage) {
@@ -44,42 +43,51 @@ function normalizeStorage(storage) {
     throw new Error(`storage must be ${StorageType.MEMORY} or ${StorageType.FILE}`);
 }
 
-function trimTexts() {
-    if (texts.length > maxTextsLength) {
-        texts.length = maxTextsLength;
-    }
-}
-
-function loadTexts(storage) {
+function loadTexts(storage, fileStoragePath) {
     if (storage !== StorageType.FILE || !fs.existsSync(fileStoragePath)) {
-        return;
+        return [];
     }
 
     let data;
     try {
         data = JSON.parse(fs.readFileSync(fileStoragePath, 'utf8') || '[]');
     } catch {
-        return;
+        return [];
     }
 
     if (!Array.isArray(data)) {
-        return;
+        return [];
     }
 
-    texts.splice(0, texts.length, ...data.filter(item => typeof item === 'string'));
-    trimTexts();
+    const records = [];
+    const ids = new Set();
+    let migrated = false;
+    for (const item of data) {
+        const text = typeof item === 'string' ? item : item?.text;
+        if (typeof text !== 'string') continue;
+        let id = item.id;
+        if (typeof id !== 'string' || !id || ids.has(id)) {
+            id = randomUUID();
+            migrated = true;
+        }
+        ids.add(id);
+        records.push({ id, text });
+        if (records.length === maxTextsLength) break;
+    }
+    if (migrated) saveTexts(storage, fileStoragePath, records);
+    return records;
 }
 
-function saveTexts(storage) {
+function saveTexts(storage, fileStoragePath, records) {
     if (storage !== StorageType.FILE) {
         return;
     }
 
-    fs.writeFileSync(fileStoragePath, JSON.stringify(texts, null, 2));
+    fs.writeFileSync(fileStoragePath, JSON.stringify(records, null, 2));
 }
 
-function renderPage() {
-    return pageTemplate.replace('<!-- textListReplaceSymbol -->', () => renderList(texts));
+function snapshot(records) {
+    return { texts: records.map(record => record.text), ids: records.map(record => record.id) };
 }
 
 function readBody(req) {
@@ -115,20 +123,20 @@ function sendHtml(res, html) {
 }
 
 function main(options = {}) {
-    const port = options.port || 3000;
+    const port = options.port ?? 3000;
     const storage = normalizeStorage(options.storage || StorageType.MEMORY);
-    loadTexts(storage);
+    const fileStoragePath = process.env.ZBOX_TEXT_STORAGE_PATH || path.join(os.tmpdir(), 'zbox-network-text.json');
+    const records = loadTexts(storage, fileStoragePath);
 
     const server = http.createServer(async (req, res) => {
         const currentUrl = new URL(req.url, `http://${req.headers.host || 'localhost'}`);
-
         if (req.method === 'GET' && currentUrl.pathname === '/') {
-            sendHtml(res, renderPage());
+            sendHtml(res, pageTemplate.replace('<!-- textListReplaceSymbol -->', () => renderList(records)));
             return;
         }
 
         if (req.method === 'GET' && currentUrl.pathname === '/texts') {
-            sendJson(res, 200, { texts });
+            sendJson(res, 200, snapshot(records));
             return;
         }
 
@@ -143,10 +151,10 @@ function main(options = {}) {
                     return;
                 }
 
-                texts.unshift(text);
-                trimTexts();
-                saveTexts(storage);
-                sendJson(res, 200, { texts });
+                records.unshift({ id: randomUUID(), text });
+                if (records.length > maxTextsLength) records.pop();
+                saveTexts(storage, fileStoragePath, records);
+                sendJson(res, 200, snapshot(records));
             } catch (error) {
                 sendJson(res, 400, { message: error.message });
             }
@@ -158,16 +166,19 @@ function main(options = {}) {
             try {
                 const body = await readBody(req);
                 const data = JSON.parse(body || '{}');
-                const index = Number(data.index);
-
-                if (!Number.isInteger(index) || index < 0 || index >= texts.length) {
-                    sendJson(res, 400, { message: 'valid index is required' });
+                if (typeof data?.id !== 'string' || !data.id) {
+                    sendJson(res, 400, { message: 'id is required' });
+                    return;
+                }
+                const index = records.findIndex(record => record.id === data.id);
+                if (index === -1) {
+                    sendJson(res, 404, { message: 'text not found', ...snapshot(records) });
                     return;
                 }
 
-                texts.splice(index, 1);
-                saveTexts(storage);
-                sendJson(res, 200, { texts });
+                records.splice(index, 1);
+                saveTexts(storage, fileStoragePath, records);
+                sendJson(res, 200, snapshot(records));
             } catch (error) {
                 sendJson(res, 400, { message: error.message });
             }

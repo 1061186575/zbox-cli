@@ -1,179 +1,104 @@
-const http = require('http');
 const fs = require('fs');
-const path = require('path');
 const os = require('os');
+const path = require('path');
+const { once } = require('events');
+const createServer = require('../../src/net/text');
 
-const testStoragePath = path.join(os.tmpdir(), 'zbox-network-text-test.json');
-const originalEnv = process.env.ZBOX_TEXT_STORAGE_PATH;
+jest.mock('../../src/utils', () => ({ getIps: () => [] }));
 
-// Mock getIps
-jest.mock('../../src/utils', () => ({
-    getIps: () => ['192.168.1.1']
-}));
-
-describe('Text Service', () => {
-    let createServer;
+describe('text service', () => {
+    const originalPath = process.env.ZBOX_TEXT_STORAGE_PATH;
+    let directory;
+    let storagePath;
     let server;
-    let consoleLogSpy;
 
-    beforeAll(() => {
-        process.env.ZBOX_TEXT_STORAGE_PATH = testStoragePath;
-        // Load module once
-        createServer = require('../../src/net/text');
-    });
+    async function start(storage = 'memory') {
+        server = createServer({ port: 0, storage });
+        await once(server, 'listening');
+    }
 
-    afterAll(() => {
-        process.env.ZBOX_TEXT_STORAGE_PATH = originalEnv;
-        // Clean up test storage file
-        if (fs.existsSync(testStoragePath)) {
-            fs.unlinkSync(testStoragePath);
-        }
-    });
+    async function stop() {
+        if (server?.listening) await new Promise(resolve => server.close(resolve));
+    }
+
+    function request(route, payload) {
+        const url = `http://127.0.0.1:${server.address().port}${route}`;
+        return fetch(url, payload === undefined ? {} : {
+            method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(payload),
+        });
+    }
+
+    async function save(text) {
+        const response = await request('/save', { text });
+        expect(response.status).toBe(200);
+        return response.json();
+    }
 
     beforeEach(() => {
-        consoleLogSpy = jest.spyOn(console, 'log').mockImplementation(() => {});
+        directory = fs.mkdtempSync(path.join(os.tmpdir(), 'zbox-text-test-'));
+        storagePath = path.join(directory, 'texts.json');
+        process.env.ZBOX_TEXT_STORAGE_PATH = storagePath;
+        jest.spyOn(console, 'log').mockImplementation(() => {});
     });
 
     afterEach(async () => {
-        if (server) {
-            await new Promise((resolve) => server.close(resolve));
-            server = null;
-        }
-        consoleLogSpy.mockRestore();
-        // Clean up storage file between tests
-        if (fs.existsSync(testStoragePath)) {
-            fs.unlinkSync(testStoragePath);
-        }
+        await stop();
+        if (originalPath === undefined) delete process.env.ZBOX_TEXT_STORAGE_PATH;
+        else process.env.ZBOX_TEXT_STORAGE_PATH = originalPath;
+        fs.rmSync(directory, { recursive: true, force: true });
+        jest.restoreAllMocks();
     });
 
-    function getPort(srv) {
-        return srv.address().port;
-    }
-
-    async function request(port, options, body) {
-        return new Promise((resolve, reject) => {
-            const req = http.request({
-                hostname: 'localhost',
-                port,
-                ...options
-            }, (res) => {
-                let data = '';
-                res.on('data', (chunk) => { data += chunk; });
-                res.on('end', () => {
-                    resolve({
-                        statusCode: res.statusCode,
-                        headers: res.headers,
-                        body: data
-                    });
-                });
-            });
-            req.on('error', reject);
-            if (body) {
-                req.write(body);
-            }
-            req.end();
-        });
-    }
-
-    async function createServerAsync(options = {}) {
-        return new Promise((resolve) => {
-            // Always reset texts array for clean test state
-            const srv = createServer({ port: 6666, reset: true, ...options });
-            srv.on('listening', () => resolve(srv));
-        });
-    }
-
-    describe('Memory Storage', () => {
-        test('should start server with default port', async () => {
-            server = await createServerAsync();
-            expect(server).toBeDefined();
-            expect(consoleLogSpy).toHaveBeenCalled();
-        });
-
-        test('should start server with custom port', async () => {
-            server = await createServerAsync();
-            expect(server).toBeDefined();
-        });
-
-        test('should return HTML page for GET /', async () => {
-            server = await createServerAsync();
-            const port = getPort(server);
-
-            const res = await request(port, {
-                method: 'GET',
-                path: '/'
-            });
-
-            expect(res.statusCode).toBe(200);
-            expect(res.headers['content-type']).toContain('text/html');
-            expect(res.body).toContain('暂无保存内容');
-        });
-
-        // test('should return empty texts array for GET /texts', async () => {
-        //     server = await createServerAsync();
-        //     const port = getPort(server);
-        //
-        //     const res = await request(port, {
-        //         method: 'GET',
-        //         path: '/texts'
-        //     });
-        //
-        //     expect(res.statusCode).toBe(200);
-        //     expect(res.headers['content-type']).toContain('application/json');
-        //     expect(JSON.parse(res.body)).toEqual({ texts: [] });
-        // });
-
+    test('serves an empty list, rejects blank text and returns 404 for unknown routes', async () => {
+        await start();
+        expect(await (await request('/')).text()).toContain('暂无保存内容');
+        expect((await request('/save', { text: '  ' })).status).toBe(400);
+        expect(await (await request('/texts')).json()).toEqual({ texts: [], ids: [] });
+        expect((await request('/unknown')).status).toBe(404);
     });
 
-    describe('File Storage', () => {
-        test('should load texts from file on startup', async () => {
-            // Create storage file with existing data
-            fs.writeFileSync(testStoragePath, JSON.stringify(['existing text']));
-
-            server = await createServerAsync({ storage: 'file', port: 1234 });
-            const port = getPort(server);
-
-            const res = await request(port, {
-                method: 'GET',
-                path: '/texts'
-            });
-
-            expect(JSON.parse(res.body).texts).toEqual(['existing text']);
-        });
+    test('a stale page deletes only its selected record, even with identical text', async () => {
+        await start();
+        const { ids: [originalId] } = await save('same <text>');
+        const page = await (await request('/')).text();
+        expect(page).toContain(`data-id="${originalId}"`);
+        expect(page).toContain('same &lt;text&gt;');
+        const { ids: [newId] } = await save('same <text>');
+        expect(newId).not.toBe(originalId);
+        const response = await request('/delete', { id: originalId });
+        expect(response.status).toBe(200);
+        const remaining = { texts: ['same <text>'], ids: [newId] };
+        expect(await response.json()).toEqual(remaining);
+        expect((await request('/delete', { id: originalId })).status).toBe(404);
+        expect((await request('/delete', { index: 0 })).status).toBe(400);
+        expect(await (await request('/texts')).json()).toEqual(remaining);
     });
 
-    describe('Storage Validation', () => {
-        test('should throw error for invalid storage type', () => {
-            expect(() => createServer({ storage: 'invalid' })).toThrow(
-                'storage must be memory or file'
-            );
-        });
-
-        test('should accept memory storage', async () => {
-            server = await createServerAsync({ storage: 'memory' });
-            expect(server).toBeDefined();
-        });
+    test('recovers legacy strings with stable IDs and persists deletions across restarts', async () => {
+        fs.writeFileSync(storagePath, JSON.stringify(['one', 'two']));
+        await start('file');
+        const initial = await (await request('/texts')).json();
+        expect(initial.texts).toEqual(['one', 'two']);
+        expect(new Set(initial.ids).size).toBe(2);
+        await stop();
+        await start('file');
+        expect(await (await request('/texts')).json()).toEqual(initial);
+        expect((await request('/delete', { id: initial.ids[0] })).status).toBe(200);
+        await stop();
+        await start('file');
+        expect(await (await request('/texts')).json()).toEqual({ texts: ['two'], ids: [initial.ids[1]] });
     });
 
-    describe('HTML Rendering', () => {
-        test('should escape HTML in texts', async () => {
-            server = await createServerAsync();
-            const port = getPort(server);
+    test('memory records belong to one server and never touch the storage file', async () => {
+        await start();
+        await save('temporary');
+        await stop();
+        await start();
+        expect(await (await request('/texts')).json()).toEqual({ texts: [], ids: [] });
+        expect(fs.existsSync(storagePath)).toBe(false);
+    });
 
-            await request(port, {
-                method: 'POST',
-                path: '/save',
-                headers: { 'Content-Type': 'application/json' }
-            }, JSON.stringify({ text: '<script>alert("xss")</script>' }));
-
-            const res = await request(port, {
-                method: 'GET',
-                path: '/'
-            });
-
-            expect(res.body).toContain('&lt;script&gt;');
-            expect(res.body).not.toContain('<script>alert');
-        });
-
+    test('rejects unknown storage modes', () => {
+        expect(() => createServer({ storage: 'invalid' })).toThrow('storage must be memory or file');
     });
 });
