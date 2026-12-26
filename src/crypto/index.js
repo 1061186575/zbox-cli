@@ -47,6 +47,7 @@ crypto
     .description('解密字符串')
     .option('-t, --text <text>', '要解密的字符串')
     .option('-k, --key <key>', '解密密钥')
+    .option('--output [path]', '将明文写入新文件（默认 decrypted-<时间戳>.txt）')
     .action(async options => {
         const { decryptStringCLI } = require('./stringEncryptor');
 
@@ -54,7 +55,7 @@ crypto
             const text = options.text || (await question('请输入要解密的字符串: ')).trim();
             const key = options.key || (await secretQuestion('请输入解密密钥(输入时不显示): ')).trim();
 
-            return await decryptStringCLI(text, key, { allowWriteFile: true });
+            return await decryptStringCLI(text, key, { output: options.output });
         } catch (error) {
             console.error('❌ 解密失败:', error.message);
         }
@@ -64,8 +65,13 @@ crypto
 crypto
     .command('totp')
     .description('生成 TOTP 验证码')
-    .option('--step <step>', '时间步长', 30)
-    .option('--digits <digits>', '验证码长度', 6)
-    .action(options => {
-        require('./totp')(options);
+    .option('--step <step>', '时间步长（正整数秒）', 30)
+    .option('--digits <digits>', '验证码长度（6 至 8 位）', 6)
+    .action(async options => {
+        try {
+            return await require('./totp')(options);
+        } catch (error) {
+            console.error('❌ TOTP 生成失败:', error.message);
+            process.exitCode = 1;
+        }
     });

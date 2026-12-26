@@ -103,23 +103,13 @@ class StringEncryptor {
 
 // ==================== CLI 接口函数 ====================
 
-function handleCopyFallback(content, options, filePrefix, savedMessageLabel) {
-    const copy = options.copyToClipboard || copyToClipboard;
-    const copied = copy(content);
-
-    if (copied) {
+function copyResult(content, copy, label) {
+    if (copy(content)) {
+        console.log(`📋 ${label}已复制到粘贴板`);
         return true;
     }
 
     console.log('⚠️  无法复制到粘贴板，请手动复制上方内容');
-
-    if (!options.allowWriteFile) {
-        return false;
-    }
-
-    const outputPath = path.join(process.cwd(), `${filePrefix}-${Date.now()}.txt`);
-    fs.writeFileSync(outputPath, content);
-    console.log(`✅ ${savedMessageLabel}已保存到 ${outputPath} 文件`);
 
     return false;
 }
@@ -139,13 +129,14 @@ async function encryptStringCLI(plaintext, key, options = {}) {
     const encrypted = encryptor.encrypt(plaintext);
 
     console.log('🔒 加密完成！');
-    console.log('明文:', plaintext);
     console.log('密文:', encrypted);
 
     // 如果内容很长, 部分终端输出的内容可能和实际内容不一致, 所以直接复制到粘贴板
-    const copied = handleCopyFallback(encrypted, options, 'encrypted', '密文');
-    if (copied) {
-        console.log('📋 密文已复制到粘贴板');
+    const copied = copyResult(encrypted, options.copyToClipboard || copyToClipboard, '密文');
+    if (!copied && options.allowWriteFile) {
+        const outputPath = path.join(process.cwd(), `encrypted-${Date.now()}.txt`);
+        fs.writeFileSync(outputPath, encrypted);
+        console.log(`✅ 密文已保存到 ${outputPath} 文件`);
     }
 
     return encrypted;
@@ -175,9 +166,11 @@ async function decryptStringCLI(ciphertext, key, options = {}) {
     console.log('明文:', decrypted);
 
     // 如果内容很长, 部分终端输出的内容可能和实际内容不一致, 所以直接复制到粘贴板
-    const copied = handleCopyFallback(decrypted, options, 'decrypted', '明文');
-    if (copied) {
-        console.log('📋 明文已复制到粘贴板');
+    copyResult(decrypted, options.copyToClipboard || copyToClipboard, '明文');
+    if (options.output) {
+        const outputPath = path.resolve(options.output === true ? `decrypted-${Date.now()}.txt` : options.output);
+        fs.writeFileSync(outputPath, decrypted, { flag: 'wx', mode: 0o600 });
+        console.log(`✅ 明文已保存到 ${outputPath} 文件`);
     }
 
     return decrypted;

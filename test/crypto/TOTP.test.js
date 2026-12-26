@@ -38,16 +38,26 @@ describe('TOTP Command', () => {
         expect(console.log).toHaveBeenCalledWith('\nTOTP code:', '94287082');
     });
 
-    test('should return early when secret is empty', async () => {
-        mockSecretQuestion.mockResolvedValue('');
+    test.each(['whitespace!', '', '===', 'A', 'ABC', 'M=Y', 'MY=', 'MY=======', 'MZ======', 'A1'])('should reject invalid Base32: %j', async secret => {
+        mockSecretQuestion.mockResolvedValue(secret);
+        await expect(totpCommand()).rejects.toThrow('Base32');
+        expect(console.log).not.toHaveBeenCalled();
+    });
 
-        const result = await totpCommand({
-            step: 30,
-            digits: 6
-        });
+    test.each(['my======', 'my', 'MZXQ====', 'MZXW6===', 'MZXW6YQ='])('should accept valid Base32: %s', async secret => {
+        Date.now = jest.fn(() => 59000);
+        mockSecretQuestion.mockResolvedValueOnce(secret).mockResolvedValueOnce(secret.toUpperCase().replace(/=+$/, ''));
+        const code = await totpCommand({ step: '30', digits: '7' });
+        expect(code).toMatch(/^\d{7}$/);
+        expect(await totpCommand({ digits: 7 })).toBe(code);
+    });
 
-        expect(result).toBeUndefined();
-        expect(console.log).toHaveBeenCalledWith('Secret cannot be empty');
+    test.each([
+        ['step', '0'], ['step', '-1'], ['step', '1.5'], ['step', '30s'], ['step', '9007199254740992'],
+        ['digits', '0'], ['digits', '5'], ['digits', '9'], ['digits', '6.5'], ['digits', '6x']
+    ])('should reject --%s %s before prompting', async (option, value) => {
+        await expect(totpCommand({ [option]: value })).rejects.toThrow(`--${option}`);
+        expect(mockSecretQuestion).not.toHaveBeenCalled();
     });
 
     test('should generate 6-digit TOTP code', async () => {

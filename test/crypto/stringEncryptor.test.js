@@ -1,4 +1,6 @@
 const fs = require('fs');
+const path = require('path');
+jest.mock('../../src/utils', () => ({ copyToClipboard: jest.fn(() => true) }));
 const {
     StringEncryptor,
     encryptStringCLI,
@@ -320,7 +322,7 @@ describe('CLI Functions', () => {
 
             // 验证控制台输出
             expect(console.log).toHaveBeenCalledWith('🔒 加密完成！');
-            expect(console.log).toHaveBeenCalledWith('明文:', plaintext);
+            expect(JSON.stringify(console.log.mock.calls)).not.toContain(plaintext);
             expect(console.log).toHaveBeenCalledWith('密文:', result);
         });
 
@@ -375,6 +377,7 @@ describe('CLI Functions', () => {
             const result = await decryptStringCLI(encrypted, testKey);
 
             expect(result).toBe(plaintext);
+            expect(copyToClipboard).toHaveBeenCalledWith(plaintext);
 
             // 验证控制台输出
             expect(console.log).toHaveBeenCalledWith('🔓 解密完成！');
@@ -431,7 +434,7 @@ describe('CLI Functions', () => {
             expect(console.log).toHaveBeenCalledWith('⚠️  无法复制到粘贴板，请手动复制上方内容');
         });
 
-        test('should write decrypted text to file when command usage allows it', async () => {
+        test.each([true, false])('should honor explicit output when clipboard success is %s', async copied => {
             const plaintext = 'command decryption test';
             const encryptor = new StringEncryptor(testKey);
             const encrypted = encryptor.encrypt(plaintext);
@@ -439,12 +442,18 @@ describe('CLI Functions', () => {
             });
 
             await decryptStringCLI(encrypted, testKey, {
-                allowWriteFile: true,
-                copyToClipboard: () => false
+                output: 'result.txt',
+                copyToClipboard: () => copied
             });
 
-            expect(writeSpy).toHaveBeenCalledTimes(1);
-            expect(writeSpy.mock.calls[0][0]).toContain('decrypted-');
+            expect(writeSpy).toHaveBeenCalledWith(path.resolve('result.txt'), plaintext, { flag: 'wx', mode: 0o600 });
+        });
+
+        test('should generate a filename when output has no path', async () => {
+            const encrypted = new StringEncryptor(testKey).encrypt('output test');
+            const writeSpy = jest.spyOn(fs, 'writeFileSync').mockImplementation(() => {});
+            await decryptStringCLI(encrypted, testKey, { output: true });
+            expect(path.basename(writeSpy.mock.calls[0][0])).toMatch(/^decrypted-\d+\.txt$/);
         });
     });
 
@@ -479,10 +488,7 @@ describe('CLI Functions', () => {
                 const encrypted = await encryptStringCLI(plaintext, key, {
                     copyToClipboard: () => true
                 });
-                const decrypted = await decryptStringCLI(encrypted, key, {
-                    // 清空粘贴板, 防止留下 plaintext 残留内容
-                    copyToClipboard: () => copyToClipboard('')
-                });
+                const decrypted = await decryptStringCLI(encrypted, key);
                 expect(decrypted).toBe(plaintext);
             }
         });

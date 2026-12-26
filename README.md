@@ -70,7 +70,7 @@ zbox --help
 | `zbox crypto generatePassword` | 根据主密码、网站和用户信息生成可重复计算的确定性密码。 |
 | `zbox crypto encrypt` | 使用密钥加密字符串。 |
 | `zbox crypto decrypt` | 使用密钥解密字符串。 |
-| `zbox crypto totp` | 根据密钥生成 TOTP 动态验证码。 |
+| `zbox crypto totp` | 输入 Base32 密钥生成动态验证码 |
 
 ### 本地扩展命令
 

@@ -9,7 +9,15 @@ const { secretQuestion, formatDateTime } = require('../utils');
 function base32ToBuffer(base32) {
     const alphabet = 'ABCDEFGHIJKLMNOPQRSTUVWXYZ234567';
     // 去除可能存在的等号填充，并转为大写
-    let cleanBase32 = base32.replace(/=+$/, '').toUpperCase();
+    if (!/^[A-Za-z2-7]+=*$/.test(base32)) {
+        throw new Error('无效的 Base32 密钥');
+    }
+    const cleanBase32 = base32.replace(/=+$/, '').toUpperCase();
+    const remainder = cleanBase32.length % 8;
+    const padding = base32.length - cleanBase32.length;
+    if (![0, 2, 4, 5, 7].includes(remainder) || (padding && padding !== (8 - remainder) % 8)) {
+        throw new Error('无效的 Base32 密钥长度或填充');
+    }
 
     let bits = 0;
     let value = 0;
@@ -24,6 +32,9 @@ function base32ToBuffer(base32) {
             output[index++] = (value >>> (bits - 8)) & 255;
             bits -= 8;
         }
+    }
+    if ((value & ((1 << bits) - 1)) !== 0) {
+        throw new Error('无效的 Base32 尾部位');
     }
     return output;
 }
@@ -67,17 +78,19 @@ function generateTOTP(secretBase32, step = 30, digits = 6) {
     return totp.toString().padStart(digits, '0');
 }
 
-async function main(options) {
-    const { step, digits } = options;
-
-    // 不允许通过命令参数传入密钥, 防止意外泄露
-    let secret = await secretQuestion('Please enter your secret key (base32): ');
-    if (!secret.length) {
-        return console.log('Secret cannot be empty');
+async function main({ step = 30, digits = 6 } = {}) {
+    if (!/^\d+$/.test(step) || !Number.isSafeInteger(Number(step)) || Number(step) < 1) {
+        throw new Error('--step 必须为正整数秒');
+    }
+    if (!/^[678]$/.test(digits)) {
+        throw new Error('--digits 仅支持 6、7 或 8');
     }
 
+    // 不允许通过命令参数传入密钥, 防止意外泄露
+    const secret = await secretQuestion('Please enter your secret key (base32): ');
+
     const time = formatDateTime();
-    const currentCode = generateTOTP(secret, step, digits);
+    const currentCode = generateTOTP(secret, Number(step), Number(digits));
 
     console.log(`secret key length:`, secret.length);
     console.log(`time:`, time, new Date());
