@@ -27,9 +27,14 @@ function getAllLocalIPPrefixes() {
 
 async function checkDevice(ip, port) {
     try {
-        await axios.get(`http://${ip}:${port}`, { timeout: 2000 });
-        console.log(`[找到设备] http://${ip}:${port}`);
-        return { ip, port };
+        const { status } = await axios.get(`http://${ip}:${port}`, {
+            timeout: 2000,
+            validateStatus: () => true,
+            maxRedirects: 0,
+            proxy: false,
+        });
+        console.log(`[发现 HTTP 服务] http://${ip}:${port} (HTTP ${status})`);
+        return { ip, port, status };
     } catch (e) {
         return null;
     }

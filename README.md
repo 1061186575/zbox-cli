@@ -61,7 +61,7 @@ zbox --help
 | --- | --- |
 | `zbox net http` | 启动可自定义端口和响应内容的 Node.js HTTP 服务。 |
 | `zbox net text` | 启动临时文本保存和访问服务。 |
-| `zbox net scanDevice` | 扫描局域网设备及指定端口的服务。 |
+| `zbox net scanDevice` | 检测指定端口是否响应 HTTP，并显示状态码。未发现 HTTP 服务不代表设备离线。 |
 
 ### 文本与密码工具
 
